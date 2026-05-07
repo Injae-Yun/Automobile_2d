@@ -1,0 +1,35 @@
+# === 환경 (Phase 1) ===
+gymnasium>=0.29.0
+highway-env>=1.10.0
+
+# === 환경 (Phase 2+, 자체 시뮬레이터) ===
+pygame>=2.5.0
+shapely>=2.0.0
+
+# === 수치 계산 ===
+numpy>=1.26.0
+scipy>=1.11.0
+
+# === 데이터 / 설정 ===
+pydantic>=2.5.0
+pyyaml>=6.0
+pandas>=2.1.0
+pyarrow>=14.0.0      # parquet 형식 (BC 데이터)
+
+# === 머신러닝 ===
+torch>=2.1.0
+stable-baselines3>=2.2.0
+
+# === Plan ===
+# A*는 직접 구현 예정. 필요 시 아래 활성화:
+# python-pathfinding>=1.0.0
+
+# === 로깅 / 시각화 ===
+tensorboard>=2.15.0
+matplotlib>=3.8.0
+tqdm>=4.66.0
+
+# === 비디오 (평가 결과 녹화) ===
+imageio>=2.31.0
+imageio-ffmpeg>=0.4.9
+moviepy>=1.0.3      # gymnasium.wrappers.RecordVideo 의존성

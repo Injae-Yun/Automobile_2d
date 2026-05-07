@@ -1,0 +1,14 @@
+# 테스트
+pytest>=7.4.0
+pytest-cov>=4.1.0
+
+# 코드 품질
+ruff>=0.1.6
+mypy>=1.7.0
+
+# 노트북
+jupyter>=1.0.0
+ipykernel>=6.27.0
+
+# 디버깅
+ipython>=8.18.0
