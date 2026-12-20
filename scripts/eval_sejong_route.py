@@ -24,6 +24,7 @@ from src.agent.skills import (
     SkillLibrary,
     SkillRunner,
     SkillSelector,
+    TTCSafetyShield,
 )
 from src.env.driving_env import DrivingEnv
 from src.env.scenarios.registry import SCENARIOS
@@ -101,6 +102,7 @@ def eval_one(
     seed: int,
     library: SkillLibrary,
     include_road_boundary: bool = True,
+    safety_shield: TTCSafetyShield | None = None,
 ) -> dict[str, object]:
     sc = make_sejong_link_scenario(
         link_idx, seed=seed, include_road_boundary=include_road_boundary
@@ -123,6 +125,8 @@ def eval_one(
     last_info: dict = {}
     speed_violation_steps = 0
     sum_over_pct = 0.0
+    shield_interventions = 0
+    shield_reasons: Counter[str] = Counter()
     cls = CLSCollector(dt=1.0 / sc.policy_frequency)
     if bypass_selector:
         skill = library.get("narrow_road")
@@ -133,6 +137,12 @@ def eval_one(
             active = "narrow_road"
         else:
             action, active = runner.act(obs)
+        if safety_shield is not None:
+            dec = safety_shield.filter(obs, action)
+            action = dec.action
+            if dec.intervened:
+                shield_interventions += 1
+                shield_reasons[dec.reason] += 1
         skill_counts[active] += 1
         obs, r, terminated, truncated, last_info = env.step(action)
         ep_reward += float(r)
@@ -161,6 +171,9 @@ def eval_one(
         "speed_violation_steps": speed_violation_steps,
         "speed_violation_pct": round(100 * speed_violation_steps / max(steps, 1), 1),
         "mean_over_limit_pct": round(sum_over_pct / max(speed_violation_steps, 1), 1) if speed_violation_steps else 0.0,
+        "shield_interventions": shield_interventions,
+        "shield_intervention_pct": round(100 * shield_interventions / max(steps, 1), 1),
+        "shield_reasons": dict(shield_reasons),
         "skill_dispatch_pct": {
             k: round(100 * v / max(steps, 1), 1)
             for k, v in skill_counts.most_common()
@@ -197,12 +210,20 @@ def main() -> None:
         default=CKPT_ROOT,
         help="checkpoint root dir (default 04; use 08 for nb_v1 etc.)",
     )
+    parser.add_argument(
+        "--safety-shield",
+        action="store_true",
+        help="wrap policy actions with TTCSafetyShield hard safety filter",
+    )
     args = parser.parse_args()
 
     lib = build_library(ckpt_suffix=args.ckpt_suffix, ckpt_root=args.ckpt_root)
     print(f"Library: {len(lib)} skills loaded from suffix={args.ckpt_suffix}")
     selector = make_selector(args.selector, lib)
     runner = SkillRunner(lib, selector)
+    shield = TTCSafetyShield() if args.safety_shield else None
+    if shield is not None:
+        print(f"SafetyShield: ENABLED ({shield.config})")
 
     links = list_sejong_links()
     print(f"Evaluating {len(links)} merged links with selector={args.selector}")
@@ -220,6 +241,7 @@ def main() -> None:
             seed=args.seed + idx,
             library=lib,
             include_road_boundary=not args.no_road_boundary,
+            safety_shield=shield,
         )
         rows.append(out)
         if out["arrived"]:
@@ -242,10 +264,12 @@ def main() -> None:
 
     total_steps = sum(int(r["steps"]) for r in rows)
     total_viol_steps = sum(int(r["speed_violation_steps"]) for r in rows)
+    total_shield_steps = sum(int(r["shield_interventions"]) for r in rows)
     cls_results: list[CLSResult] = [r.pop("_cls_obj") for r in rows]
     cls_agg = aggregate_cls(cls_results)
     summary = {
         "selector": args.selector,
+        "safety_shield": bool(args.safety_shield),
         "n_links": len(links),
         "arrivals": arrivals,
         "collisions": collisions,
@@ -255,6 +279,9 @@ def main() -> None:
         "total_reward": total_reward,
         "speed_violation_pct_overall": round(
             100 * total_viol_steps / max(total_steps, 1), 1
+        ),
+        "shield_intervention_pct_overall": round(
+            100 * total_shield_steps / max(total_steps, 1), 1
         ),
         "cls": {k: (round(v, 4) if isinstance(v, float) else v) for k, v in cls_agg.items()},
         "results": rows,

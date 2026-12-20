@@ -1,8 +1,10 @@
 # Autonomous Driving 2D — 강화학습 기반 자율주행 에이전트
 
-> 2D 환경에서 자율주행 에이전트를 학습시키는 연구·교육용 프로젝트.
-> Plan은 고전 알고리즘(A*)에 외주를 주고, **AI는 "주어진 경로 위에서의 안전·효율적 주행"** 과
-> **"단위 스킬(주차, 차선변경 등) 수행"** 에 집중합니다.
+> 2D 환경에서 자율주행 에이전트를 학습시키는 연구·엔지니어링 프로젝트.
+> Plan은 고전 알고리즘(`A*`)에 외주를 주고, **AI는 "주어진 경로 위에서의 안전·효율적 주행"** 과
+> **"단위 스킬(차선변경, 추월, 협로 등) 수행 + 경성 안전 필터(Safety Shield)"** 에 집중합니다.
+
+![Sejong ITS A* Route](data/sejong_route.png)
 
 ---
 
@@ -203,7 +205,50 @@ autonomous-driving-2d/
 
 해석: cut_in/overtaking은 룰 selector가 단일 모델의 over-specialization을 깨고 더 잘함. 반면 sudden_brake_ahead에서 selector가 "장애물이 아직 멀다(front_min ≥ 0.09)"고 판단해 lane_follow를 65% 호출 → 단일 모델은 미리 감속을 학습했지만 selector는 그 시점을 못 잡음. 이 실패 패턴이 Phase 6.B (학습 기반 selector) 동기.
 
-상세 분석은 `PLAN.md` Phase 3–6 참조. 다음 단계는 Phase 6.B에서 룰 cascade를 작은 분류기로 대체.
+### Phase 7–8 — 세종 실제 도로 `A*` 통합 · NuPlan-style CLS · Obs-aware 제한속도 (2026-05)
+국토부 MOCT ITS 표준노드링크 데이터(`1,338` 노드 / `2,035` 엣지)에서 **`A*`로 세종시청 → 정부청사 1동 경로(32개 병합 링크, 약 5.6 km)**를 추출해 closed-loop 평가를 구축하고, **NuPlan-style CLS (`RC + infraction + TTC + comfort`)** 지표를 도입했습니다.
+
+| 단계 | 도착률 | 충돌 | 이탈 | 속도위반 | `ttc_p10` | `jerk_rms` | **`CLS`** | 비고 |
+|---|---:|---:|---:|---:|---:|---:|---:|---|
+| Phase 6.B v2 (이전 도착률 best) | 24/32 (75.0%) | — | — | 69% | 0.42 s | 2.03 | 0.012 | `CLS` 기준 안전성 취약 |
+| Phase 7-B (`nb_noise`) | 8/32 (25.0%) | 8 | 16 | 62% | 2.90 s | 4.92 | 0.064 | 실제 도로 전이 베이스라인 |
+| Phase 8.2-v2 iter 1 (`ego_state[5]` 추가) | 10/32 (31.3%) | 7 | 15 | 51% | 3.51 s | 5.40 | 0.116 | range `(8,25)` |
+| Phase 8.2-v2 iter 2 (`start_v` + reward clip) | 24/32 (75.0%) | 5 | 3 | 42% | 3.96 s | 1.73 | 0.432 | range `(5,15)` |
+| **Phase 8.2-v2 iter 3 (narrow_road 튜닝)** | **24/32 (75.0%)** | 7 | **1** | **21.6%** | **4.61 s** | 2.84 | **0.462** | range `(3,13)`, penalty `-1.5` |
+
+> **핵심 인사이트**: 고정 제한속도 페널티(Phase 8.2 v1)는 도착률이 `72%→38%`로 붕괴했습니다. 원인이 **"관측(`ego_state`)에 제한속도가 없는 문제"**임을 진단해 6번째 채널(`speed_limit_norm`) + 초기속도 매칭 + 속도 보상 클리핑을 적용하자, 이전 best(Phase 6.B v2) 대비 **`ttc_p10` 11× 안전 · `CLS` 38× 향상**을 달성했습니다.
+
+### Phase 9 — TTC 경성 안전 필터(`TTCSafetyShield`) & C++17 미니 포팅 (2026-12)
+
+#### 9.1 `TTCSafetyShield` (`src/agent/skills/safety_shield.py`)
+재학습 없이 frozen `Phase 8.2-v2 iter 3` 체크포인트 위에 정책 독립적(policy-agnostic) 안전 필터(`--safety-shield`)를 씌워 동일 세종 32개 링크를 비교했습니다. (`tests/agent/skills/test_safety_shield.py` 5/5 통과)
+
+| 지표 | `iter 3` (No Shield) | **`iter 3` + `TTCSafetyShield`** | 변화 |
+|---|---:|---:|---|
+| 도착률 | 24/32 (75.0%) | **26/32 (81.2%)** | **+6.2%p (+2 링크)** |
+| 충돌 / 이탈 | 7 / 1 | **5 / 1** | **충돌 -29%** |
+| Route completion | 0.803 | **0.838** | **+0.035** |
+| 속도위반 스텝 비율 | 21.6% | **12.1%** | **-9.5%p (-44% rel)** |
+| `ttc_p10` 평균 | 4.61 s | **5.60 s** | **+0.99 s (더 안전)** |
+| **`CLS score`** | 0.462 | **0.506** | **+9.5%** |
+| `jerk_rms` 평균 | 2.84 m/s³ | 15.61 m/s³ | 트레이드오프(하단 참고) |
+
+> **트레이드오프 진단**: 임계값 기반 즉시 제동(`TTC < 2.0 s`, `limit × 1.02`)이라 도착률·충돌·속도위반·`TTC`·`CLS`가 모두 개선되는 대신 `jerk_rms`가 상승합니다. 후속으로는 브레이크 변화율 제한(rate limiter)과 히스테리시스로 승차감 저하를 줄일 수 있습니다.
+
+```powershell
+python scripts/eval_sejong_route.py --selector rule --no-road-boundary `
+  --ckpt-root runs/12_phase8_speed_limit_v2 --ckpt-suffix v2_iter3 --safety-shield
+```
+
+#### 9.2 C++17 `A*` 경로 탐색 & 이탈 감지 미니 포팅 (`cpp/`)
+세종 ITS 그래프(`1,338` 노드 / `2,035` 엣지) 기반 **`A*` 최단 경로 + 전방 윈도우 세그먼트 투영 맵매칭 + 연속 히스테리시스 이탈 감지**를 외부 의존성 없는 표준 C++17(`cpp/route_planner.{hpp,cpp}`, `cpp/benchmark.cpp`, `cpp/CMakeLists.txt`)로 포팅했습니다.
+
+- Python/NetworkX 기준 실측 (`python scripts/benchmark_route_planner.py`, 경로 = `57` 노드 / `5,630.78 m`):
+  - `A* × 100` 쿼리: **32.10 ms** (평균 `320.95 µs`, p95 `431.30 µs`)
+  - 위치 매칭 + 이탈 감지 `× 10,000`: **39.18 ms** (평균 `3.92 µs`, 재경로 트리거 `90`회)
+- C++17 빌드·실측 방법은 [`cpp/README.md`](./cpp/README.md) 참조. *(작성 환경에 로컬 C++ 컴파일러가 없어 C++ 수치는 임의 추정 없이 비워 두었습니다.)*
+
+상세 분석은 `PLAN.md` Phase 3–8, `report/PROJECT_LEVEL_ASSESSMENT.md`, `runs/12_phase8_speed_limit_v2/REPORT.md` 참조.
 
 ---
 

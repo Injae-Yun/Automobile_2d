@@ -17,6 +17,11 @@ from src.agent.skills.library import SkillLibrary
 from src.agent.skills.overlay import SkillLabelWrapper
 from src.agent.skills.ppo_agent import PPOPolicyAgent
 from src.agent.skills.runner import SkillRunner
+from src.agent.skills.safety_shield import (
+    SafetyShieldConfig,
+    ShieldDecision,
+    TTCSafetyShield,
+)
 from src.agent.skills.selector import RuleBasedSelector, SkillSelector
 from src.agent.skills.selector_train_env import SelectorTrainEnv
 
