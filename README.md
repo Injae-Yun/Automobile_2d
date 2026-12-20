@@ -241,12 +241,14 @@ python scripts/eval_sejong_route.py --selector rule --no-road-boundary `
 ```
 
 #### 9.2 C++17 `A*` 경로 탐색 & 이탈 감지 미니 포팅 (`cpp/`)
-세종 ITS 그래프(`1,338` 노드 / `2,035` 엣지) 기반 **`A*` 최단 경로 + 전방 윈도우 세그먼트 투영 맵매칭 + 연속 히스테리시스 이탈 감지**를 외부 의존성 없는 표준 C++17(`cpp/route_planner.{hpp,cpp}`, `cpp/benchmark.cpp`, `cpp/CMakeLists.txt`)로 포팅했습니다.
+세종 ITS 그래프(`1,338` 노드 / `2,035` 엣지) 기반 **`A*` 최단 경로 + 전방 윈도우 세그먼트 투영 맵매칭 + 연속 히스테리시스 이탈 감지**를 외부 의존성 없는 표준 C++17(`cpp/route_planner.{hpp,cpp}`, `cpp/benchmark.cpp`, `cpp/CMakeLists.txt`)로 포팅하고, 동일 경로(`57` 노드 / `5,630.78 m`, 재경로 트리거 `90`회 일치)로 비교했습니다.
 
-- Python/NetworkX 기준 실측 (`python scripts/benchmark_route_planner.py`, 경로 = `57` 노드 / `5,630.78 m`):
-  - `A* × 100` 쿼리: **32.10 ms** (평균 `320.95 µs`, p95 `431.30 µs`)
-  - 위치 매칭 + 이탈 감지 `× 10,000`: **39.18 ms** (평균 `3.92 µs`, 재경로 트리거 `90`회)
-- C++17 빌드·실측 방법은 [`cpp/README.md`](./cpp/README.md) 참조. *(작성 환경에 로컬 C++ 컴파일러가 없어 C++ 수치는 임의 추정 없이 비워 두었습니다.)*
+| 워크로드 | Python / NetworkX | **C++17 (`g++ -std=c++17 -O3`, WSL)** | 배속 |
+|---|---:|---:|---:|
+| `A*` × 100 쿼리 | 32.10 ms (평균 `320.95 µs`, p95 `431.30 µs`) | **0.67 ms** (평균 `6.73 µs`, p95 `6.35 µs`) | **~48×** |
+| 위치 매칭 + 이탈 감지 × 10,000 | 39.18 ms (평균 `3.92 µs`) | **0.26 ms** (평균 `0.03 µs`) | **~151×** |
+
+빌드·실측 방법은 [`cpp/README.md`](./cpp/README.md) 참조. *(WSL `g++ -std=c++17 -O3 -Wall -Wextra -Wpedantic` 경고 0건 통과.)*
 
 상세 분석은 `PLAN.md` Phase 3–8, `report/PROJECT_LEVEL_ASSESSMENT.md`, `runs/12_phase8_speed_limit_v2/REPORT.md` 참조.
 
