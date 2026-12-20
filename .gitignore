@@ -7,10 +7,10 @@ __pycache__/
 *.egg-info/
 .eggs/
 
-# 가상환경
-.venv/
-venv/
-env/
+# 가상환경 (루트의 env/ 디렉터리만; src/env/ 등 하위 모듈은 영향 없음)
+/.venv/
+/venv/
+/env/
 
 # IDE
 .idea/
@@ -34,6 +34,10 @@ mlruns/
 # 데이터
 data/trajectories/*
 !data/trajectories/.gitkeep
+data/NODELINKDATA_*/
+
+# 로컬 에이전트 설정
+.claude/
 
 # 로그
 *.log

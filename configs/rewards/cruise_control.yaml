@@ -1,0 +1,10 @@
+# Default reward weights for cruise_control.
+# Boost speed reward — the goal is steady-state holding of target speed.
+
+progress: 1.0
+speed: 0.3
+collision: -10.0
+lane_dev: -0.05
+arrival: 10.0
+time: -0.01
+jerk: -0.01

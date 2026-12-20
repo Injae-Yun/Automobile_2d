@@ -29,7 +29,7 @@ def main() -> None:
 
     metrics = evaluate_and_record(
         args.checkpoint,
-        cfg.env,
+        cfg,
         video_dir,
         episodes=args.episodes,
         seed=cfg.seed,

@@ -64,3 +64,6 @@ addopts = [
     "--strict-markers",
     "--tb=short",
 ]
+markers = [
+    "slow: tests that take more than a few seconds (full PPO training etc.)",
+]

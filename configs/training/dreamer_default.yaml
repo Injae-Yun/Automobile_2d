@@ -1,0 +1,40 @@
+# Default Dreamer training config (Phase 5 iter 2). Per-scenario.
+# Used by `python scripts/train_dreamer.py --config configs/training/dreamer_default.yaml`.
+# Override --scenario-name on the CLI to pick which skill to train.
+
+wm_checkpoint: runs/wm_train/wm_v3/model.pt
+replay_dir: runs/wm_data
+scenario_name: lane_follow
+
+actor_critic:
+  feat_dim: 464   # placeholder; overwritten at runtime from the loaded WM
+  action_dim: 3
+  mlp_hidden: 200
+  mlp_layers: 3
+  min_std: 0.1
+
+# Imagination
+burn_in_length: 20
+imagination_horizon: 50
+
+# Discount
+gamma: 0.99
+lam: 0.95
+
+# Optimizer
+actor_lr: 8.0e-5
+critic_lr: 8.0e-5
+weight_decay: 1.0e-6
+grad_clip: 100.0
+entropy_coef: 1.0e-3
+
+# Schedule
+total_steps: 5000
+batch_size: 32
+log_every: 100
+ckpt_every: 1000
+
+# Output
+output_dir: runs/dreamer
+device: cpu
+seed: 42

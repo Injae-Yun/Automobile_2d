@@ -1,0 +1,47 @@
+# Default World Model training config (Phase 4 iter 4).
+# Used by `python scripts/train_wm.py --config configs/training/wm_default.yaml`.
+# Override individual fields via CLI.
+
+rssm:
+  # Observation / action geometry (must match DrivingEnv at collection time)
+  obs_raycast_dim: 28
+  obs_ego_dim: 5
+  obs_goal_dim: 3
+  action_dim: 3
+
+  # Latent geometry (Dreamer-V2 medium; ~3.4M params, GPU-bound).
+  # Sized to model curved road + N IDM cars + lane offsets in a 64-d Gaussian z.
+  deter_dim: 400
+  stoch_dim: 64
+  embed_dim: 400
+  mlp_hidden: 400
+  mlp_layers: 3
+
+  # Loss weights
+  kl_weight: 1.0
+  recon_weight: 1.0
+  reward_weight: 1.0
+  continue_weight: 1.0
+  continue_done_weight: 100.0   # heavy upweight on terminal steps (~0.3% freq)
+  free_nats: 1.0
+
+  # Training
+  sequence_length: 50
+  batch_size: 32
+
+# Optimizer
+learning_rate: 1.0e-3
+weight_decay: 1.0e-6
+grad_clip: 100.0
+
+# Schedule
+total_steps: 10000
+log_every: 100
+ckpt_every: 2000
+
+# Data + output
+replay_dir: runs/wm_data
+output_dir: runs/wm_train
+run_name: wm_v3
+device: cuda
+seed: 42

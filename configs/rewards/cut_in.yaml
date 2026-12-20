@@ -1,0 +1,10 @@
+# Default reward weights for cut_in.
+# Strong collision penalty; relaxed lane_dev (counter-lane-change is allowed).
+
+progress: 1.0
+speed: 0.1
+collision: -20.0
+lane_dev: -0.02
+arrival: 10.0
+time: -0.01
+jerk: -0.03

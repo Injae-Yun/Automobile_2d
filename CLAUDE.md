@@ -10,7 +10,7 @@
 
 - **목적**: 2D 환경에서 자율주행 RL 에이전트 학습 (World Model 내장)
 - **Plan은 외주(A* 등), 학습은 Skill + Control 계층에 집중**
-- **현재 Phase**: 0 (환경 구축) — Phase 진행 시 본 줄과 `PLAN.md` 동시 갱신
+- **현재 Phase**: 8.2-v2 iter 3 완료 (2026-05-11). Phase 8 (DreamerV3 wash + obs-aware speed limit dominating + CLS metric) 종결. 다음 후보: Phase 8.4 BC (user keyboard 필요) / Phase 9+ (multi-agent / safe RL).
 - **상세**: `README.md`, `ARCHITECTURE.md`, `PLAN.md` 참조
 
 ---
@@ -249,14 +249,19 @@ tensorboard --logdir runs/
 # [2] 브레이크:      [0, 1]
 ```
 
-### Observation (raycast 기반)
+### Observation (raycast 기반, Phase 8.2-v2 이후)
 ```python
 {
-    "raycast": np.ndarray,      # shape=(N_RAYS,), 정규화된 거리
-    "ego_state": np.ndarray,    # shape=(5,) [v_norm, sin_θ, cos_θ, δ_norm, ...]
-    "goal_relative": np.ndarray,# shape=(3,) [Δx_norm, Δy_norm, Δθ_norm]
+    "raycast": np.ndarray,       # shape=(28,), 정규화된 거리 (ADAS suite 기본)
+    "ego_state": np.ndarray,     # shape=(6,) [v_norm, sin_θ, cos_θ, δ_norm,
+                                  #            lane_offset_norm, speed_limit_norm]
+    "goal_relative": np.ndarray, # shape=(3,) [Δx_norm, Δy_norm, Δθ_norm]
+    "lane_sense": np.ndarray,    # shape=(5,) [dist_left, dist_right,
+                                  #            heading_vs_lane, curvature, lane_idx_norm]
 }
 ```
+**주의**: Phase 6/7 ckpts (5-dim ego_state, no `speed_limit_norm`) 은 현재 env 에 load 불가. 
+Phase 8.2-v2 iter 3 ckpts (`runs/12_phase8_speed_limit_v2/<scenario>_v2_iter3/`) 가 최신 deployment default.
 
 ### Vehicle State (내부)
 ```python

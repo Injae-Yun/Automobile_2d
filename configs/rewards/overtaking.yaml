@@ -1,0 +1,11 @@
+# Default reward weights for overtaking.
+# Mild speed bonus encourages staying fast post-pass; lane_dev mild because
+# the ego must temporarily leave the original lane.
+
+progress: 1.0
+speed: 0.15
+collision: -15.0
+lane_dev: -0.01
+arrival: 10.0
+time: -0.01
+jerk: -0.01

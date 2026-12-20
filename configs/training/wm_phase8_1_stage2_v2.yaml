@@ -1,0 +1,48 @@
+# Phase 8.1 Stage 2 v2 — fix posterior collapse by removing free_nats clamp.
+# Diagnosis: with free_nats=1.0 the categorical KL is clamped from step 1
+# onward, killing the gradient that pushes posterior to be informative.
+# DreamerV3 standard for categorical: free_nats=0, rely on balanced KL alpha.
+
+rssm:
+  obs_raycast_dim: 28
+  obs_ego_dim: 5
+  obs_goal_dim: 3
+  action_dim: 3
+
+  deter_dim: 400
+  stoch_dim: 1024
+  embed_dim: 400
+  mlp_hidden: 400
+  mlp_layers: 3
+
+  kl_weight: 1.0
+  recon_weight: 1.0
+  reward_weight: 1.0
+  continue_weight: 1.0
+  continue_done_weight: 100.0
+  free_nats: 0.0
+
+  use_balanced_kl: true
+  kl_alpha: 0.8
+  use_symlog_reward: true
+  use_discrete_latent: true
+  discrete_groups: 32
+  discrete_classes: 32
+  discrete_uniform_mix: 0.01
+
+  sequence_length: 50
+  batch_size: 32
+
+learning_rate: 1.0e-3
+weight_decay: 1.0e-6
+grad_clip: 100.0
+
+total_steps: 10000
+log_every: 100
+ckpt_every: 2000
+
+replay_dir: runs/10_phase8_dreamerv3/wm_data
+output_dir: runs/10_phase8_dreamerv3/wm_train
+run_name: wm_v3_stage2_v2
+device: cuda
+seed: 42

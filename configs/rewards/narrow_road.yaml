@@ -1,0 +1,11 @@
+# Reward weights for narrow_road (1-lane city scenario, Phase 7 retrofit).
+# Same structure as lane_follow — emphasis on staying centered (higher
+# lane_dev penalty) since 1-lane has no slack.
+
+progress: 1.0
+speed: 0.1
+collision: -10.0
+lane_dev: -0.10
+arrival: 10.0
+time: -0.01
+jerk: -0.01

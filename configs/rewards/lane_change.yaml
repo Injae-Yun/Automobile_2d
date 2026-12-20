@@ -1,0 +1,10 @@
+# Default reward weights for lane_change.
+# Disables lane_dev penalty entirely — ego must traverse lanes.
+
+progress: 1.0
+speed: 0.1
+collision: -15.0
+lane_dev: 0.0
+arrival: 10.0
+time: -0.01
+jerk: -0.01

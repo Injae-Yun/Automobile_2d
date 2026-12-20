@@ -1,0 +1,49 @@
+# Phase 8.1 Stage 2 — Full DreamerV3 minimal upgrade.
+# Combines Stage 1 toggles (symlog + balanced KL) with Stage 2 categorical
+# latent (32 groups x 32 classes = 1024-dim one-hot z).
+# Compared head-to-head against wm_v2_baseline (same replay + same seed).
+
+rssm:
+  obs_raycast_dim: 28
+  obs_ego_dim: 5
+  obs_goal_dim: 3
+  action_dim: 3
+
+  deter_dim: 400
+  # 32 groups * 32 classes = 1024 — required when use_discrete_latent=True.
+  stoch_dim: 1024
+  embed_dim: 400
+  mlp_hidden: 400
+  mlp_layers: 3
+
+  kl_weight: 1.0
+  recon_weight: 1.0
+  reward_weight: 1.0
+  continue_weight: 1.0
+  continue_done_weight: 100.0
+  free_nats: 1.0
+
+  use_balanced_kl: true
+  kl_alpha: 0.8
+  use_symlog_reward: true
+  use_discrete_latent: true
+  discrete_groups: 32
+  discrete_classes: 32
+  discrete_uniform_mix: 0.01
+
+  sequence_length: 50
+  batch_size: 32
+
+learning_rate: 1.0e-3
+weight_decay: 1.0e-6
+grad_clip: 100.0
+
+total_steps: 10000
+log_every: 100
+ckpt_every: 2000
+
+replay_dir: runs/10_phase8_dreamerv3/wm_data
+output_dir: runs/10_phase8_dreamerv3/wm_train
+run_name: wm_v3_stage2
+device: cuda
+seed: 42

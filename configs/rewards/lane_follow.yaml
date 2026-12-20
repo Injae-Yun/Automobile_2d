@@ -1,0 +1,10 @@
+# Default reward weights for lane_follow.
+# Schema: src/env/scenarios/types.py::RewardWeights
+
+progress: 1.0
+speed: 0.1
+collision: -10.0
+lane_dev: -0.05
+arrival: 10.0
+time: -0.01
+jerk: -0.01

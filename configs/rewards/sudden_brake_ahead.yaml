@@ -1,0 +1,10 @@
+# Default reward weights for sudden_brake_ahead.
+# Safety > speed; jerk penalty encourages smooth (not jerky) emergency braking.
+
+progress: 1.0
+speed: 0.05
+collision: -20.0
+lane_dev: -0.05
+arrival: 10.0
+time: -0.01
+jerk: -0.05

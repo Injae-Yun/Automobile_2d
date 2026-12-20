@@ -1,0 +1,49 @@
+# Default PPO hyperparameters for the self-built DrivingEnv backend.
+# Override the scenario via CLI: --scenario-name <name>
+# Available scenarios: lane_follow, cruise_control, static_avoidance,
+# lane_change, overtaking, sudden_brake_ahead, cut_in
+# Schema: src/training/config.py::PPOConfig
+
+scenario_name: lane_follow
+
+run_name: self_built_ppo
+log_dir: runs
+
+# Reward weight overrides (partial; defaults from configs/rewards/<scenario>.yaml)
+# reward_weights:
+#   speed: 0.3
+
+# Vehicle dynamics overrides (defaults from src/env/types.py::VehicleParams)
+# vehicle_params:
+#   max_steer_rate: 1.0       # rad/s when |a_δ|=1
+#   throttle_force: 3.5       # m/s²
+#   brake_force: 8.0          # m/s²
+#   drag_coeff: 0.005
+
+# Keyboard playback knobs (used by scripts/play_human.py)
+# human_control:
+#   steer_scale: 0.2
+#   auto_center_steering: true
+
+n_envs: 4
+
+# Episode lengths now vary per scenario (100..300 steps); 256 spans roughly
+# 1 episode for the long ones and ~2.5 episodes for reactive 10s scenarios.
+total_timesteps: 50000
+learning_rate: 3.0e-4
+n_steps: 256
+batch_size: 64
+n_epochs: 10
+gamma: 0.99
+gae_lambda: 0.95
+clip_range: 0.2
+ent_coef: 0.01
+vf_coef: 0.5
+max_grad_norm: 0.5
+
+save_freq: 10000
+eval_freq: 5000
+eval_episodes: 5
+
+seed: 42
+device: cpu     # PPO + MlpExtractor on Dict obs is CPU-bound; GPU launch overhead hurts

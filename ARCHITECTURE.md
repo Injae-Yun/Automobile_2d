@@ -251,9 +251,10 @@ class Skill(Protocol):
 ```python
 class DrivingEnv(gymnasium.Env):
     observation_space: Dict({
-        "raycast": Box(0, 1, (N_RAYS,)),
-        "ego_state": Box(-1, 1, (5,)),  # [v, sin(θ), cos(θ), δ, ...]
+        "raycast": Box(0, 1, (28,)),  # default ADAS suite
+        "ego_state": Box(-1, 1, (6,)),  # [v, sin(θ), cos(θ), δ, lane_offset, speed_limit_norm]
         "goal_relative": Box(-1, 1, (3,)),  # [Δx, Δy, Δθ] (normalized)
+        "lane_sense": Box(-1, 1, (5,)),  # [dist_left, dist_right, heading_vs_lane, curv, lane_idx]
     })
     action_space: Box(low=[-1, 0, 0], high=[1, 1, 1])
 
