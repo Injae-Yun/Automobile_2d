@@ -33,6 +33,7 @@ def load_vehicle_norm(cfg_path: Path) -> dict[str, float]:
     return {
         "max_speed_mps": float(vp.get("max_speed", 30.0)),
         "max_steer_angle": float(vp.get("max_steer_angle", 0.4363)),
+        "max_steer_rate": float(vp.get("max_steer_rate", 0.6)),
         "steer_ratio": float(vp.get("steer_ratio", 21.7)),
         "throttle_force": float(vp.get("throttle_force", 1.0)),
         "brake_force": float(vp.get("brake_force", 1.6)),
@@ -109,6 +110,98 @@ def compute_alignment_metrics(
     }
 
 
+def compute_physical_alignment_metrics(
+    pred_actions: np.ndarray,
+    swa_cmd_deg: np.ndarray,
+    swa_can_deg: np.ndarray,
+    ax_cmd: np.ndarray,
+    speed_can: np.ndarray,
+    norm: dict[str, float],
+    *,
+    dt: float = 0.05,
+    reset_window_s: float = 1.0,
+    delta_swa_thresh_deg: float = 0.5,
+    moving_speed_mps: float = 1.0,
+) -> dict[str, float]:
+    """Physically aligned offline evaluation metrics (Phase 10 P5 v2).
+
+    Compares steering *rate* action ``a_delta`` against ``Δswa_can`` (not raw
+    angle), integrates ``a_delta`` over 1 s windows anchored at measured ``δ``
+    to compare predicted vs actual steering-wheel angle, and reports
+    longitudinal acceleration alignment on both full and moving-only frames.
+    """
+    pred_steer = pred_actions[:, 0].astype(np.float64)
+    pred_ax = (
+        pred_actions[:, 1].astype(np.float64) * norm["throttle_force"]
+        - pred_actions[:, 2].astype(np.float64) * norm["brake_force"]
+    )
+    n = len(pred_steer)
+
+    def _safe_corr(x: np.ndarray, y: np.ndarray) -> float:
+        if x.size < 2 or np.std(x) <= 1e-8 or np.std(y) <= 1e-8:
+            return float("nan")
+        return float(np.corrcoef(x, y)[0, 1])
+
+    # (a) Steering rate action vs Δswa_can (t+1 - t)
+    if n >= 2:
+        d_swa = np.diff(swa_can_deg.astype(np.float64))
+        a_del = pred_steer[:-1]
+        valid_ds = np.isfinite(d_swa) & (np.abs(d_swa) > delta_swa_thresh_deg)
+        dswa_sign_acc = (
+            float(np.mean(np.sign(a_del[valid_ds]) == np.sign(d_swa[valid_ds])))
+            if np.any(valid_ds)
+            else float("nan")
+        )
+        valid_ds_all = np.isfinite(d_swa)
+        dswa_corr = _safe_corr(a_del[valid_ds_all], d_swa[valid_ds_all])
+    else:
+        dswa_sign_acc = float("nan")
+        dswa_corr = float("nan")
+
+    # (b) Integrate a_delta -> δ_pred -> swa_pred_deg (reset to measured δ every 1 s)
+    ratio = max(norm["steer_ratio"], 1e-6)
+    max_angle = norm["max_steer_angle"]
+    max_rate = norm.get("max_steer_rate", 0.6)
+    win_steps = max(1, int(round(reset_window_s / max(dt, 1e-6))))
+    swa_pred_deg = np.full(n, np.nan, dtype=np.float64)
+    delta_pred = 0.0
+    for t in range(n):
+        meas_swa = float(swa_can_deg[t])
+        if (t % win_steps == 0) or not np.isfinite(delta_pred):
+            delta_pred = np.radians(meas_swa) / ratio if np.isfinite(meas_swa) else 0.0
+        swa_pred_deg[t] = np.degrees(delta_pred * ratio)
+        delta_pred = float(np.clip(delta_pred + pred_steer[t] * max_rate * dt, -max_angle, max_angle))
+    valid_ang = np.isfinite(swa_pred_deg) & np.isfinite(swa_can_deg)
+    swa_int_mae_deg = (
+        float(np.mean(np.abs(swa_pred_deg[valid_ang] - swa_can_deg[valid_ang])))
+        if np.any(valid_ang)
+        else float("nan")
+    )
+    swa_int_corr = _safe_corr(swa_pred_deg[valid_ang], swa_can_deg[valid_ang])
+
+    # (c) Longitudinal acceleration: full stream & moving-only (speed_can > 1 m/s)
+    valid_a = np.isfinite(ax_cmd)
+    ax_corr_all = _safe_corr(pred_ax[valid_a], ax_cmd[valid_a])
+    ax_mae_all = float(np.mean(np.abs(pred_ax[valid_a] - ax_cmd[valid_a]))) if np.any(valid_a) else float("nan")
+    moving = valid_a & np.isfinite(speed_can) & (speed_can > moving_speed_mps)
+    ax_corr_mov = _safe_corr(pred_ax[moving], ax_cmd[moving])
+    ax_mae_mov = float(np.mean(np.abs(pred_ax[moving] - ax_cmd[moving]))) if np.any(moving) else float("nan")
+
+    return {
+        "dswa_sign_agreement": dswa_sign_acc,
+        "dswa_pearson_r": dswa_corr,
+        "swa_int_mae_deg": swa_int_mae_deg,
+        "swa_int_pearson_r": swa_int_corr,
+        "ax_pearson_r": ax_corr_all,
+        "ax_mae_mps2": ax_mae_all,
+        "ax_moving_pearson_r": ax_corr_mov,
+        "ax_moving_mae_mps2": ax_mae_mov,
+        "legacy_steer_sign_vs_cmd_deg": compute_alignment_metrics(
+            pred_actions, swa_cmd_deg, ax_cmd, norm
+        )["steer_sign_agreement"],
+    }
+
+
 def run_offline_eval(
     merged: pd.DataFrame,
     predict_fn: Any,
@@ -137,8 +230,19 @@ def run_offline_eval(
 
     pred_arr = np.asarray(preds, dtype=np.float32)
     swa = merged["swa_cmd_deg"].to_numpy(dtype=np.float64)
+    swa_can = (
+        merged["swa_can_deg"].to_numpy(dtype=np.float64)
+        if "swa_can_deg" in merged.columns
+        else swa
+    )
     ax = merged["ax_cmd"].to_numpy(dtype=np.float64)
-    metrics = compute_alignment_metrics(pred_arr, swa, ax, norm)
+    spd = (
+        merged["speed_can"].to_numpy(dtype=np.float64)
+        if "speed_can" in merged.columns
+        else merged["v"].to_numpy(dtype=np.float64)
+    )
+    metrics = compute_physical_alignment_metrics(pred_arr, swa, swa_can, ax, spd, norm)
+    metrics["steer_sign_agreement"] = metrics["legacy_steer_sign_vs_cmd_deg"]
     metrics["n_frames"] = float(len(merged))
     metrics["shield_intervention_pct"] = 100.0 * interventions / max(len(merged), 1)
     return metrics
@@ -154,10 +258,13 @@ def format_report_md(metrics: dict[str, float], checkpoint: str, shield_mode: st
         "(synthetic point 20 m ahead along current heading; raw goal not logged).\n\n"
         "| Metric | Value |\n"
         "|---|---:|\n"
-        f"| Steering sign agreement (`|SWA| > 1°`) | {metrics['steer_sign_agreement']:.3f} |\n"
-        f"| Longitudinal accel Pearson `r` | {metrics['ax_pearson_r']:.3f} |\n"
-        f"| Longitudinal accel MAE (m/s²) | {metrics['ax_mae_mps2']:.3f} |\n"
-        f"| Safety shield intervention rate | {metrics['shield_intervention_pct']:.2f}% |\n"
+        f"| `a_delta` vs `Δswa_can` sign (`|Δswa| > 0.5°`) | {metrics['dswa_sign_agreement']:.3f} |\n"
+        f"| `a_delta` vs `Δswa_can` Pearson `r` | {metrics['dswa_pearson_r']:.3f} |\n"
+        f"| Integrated `swa_pred` vs `swa_can` MAE (deg, 1 s win) | {metrics['swa_int_mae_deg']:.2f} |\n"
+        f"| Integrated `swa_pred` vs `swa_can` Pearson `r` | {metrics['swa_int_pearson_r']:.3f} |\n"
+        f"| Longitudinal accel Pearson `r` (all / moving >1 m/s) | {metrics['ax_pearson_r']:.3f} / {metrics['ax_moving_pearson_r']:.3f} |\n"
+        f"| Longitudinal accel MAE m/s² (all / moving >1 m/s) | {metrics['ax_mae_mps2']:.3f} / {metrics['ax_moving_mae_mps2']:.3f} |\n"
+        f"| Safety shield intervention rate (`{shield_mode}`) | {metrics['shield_intervention_pct']:.2f}% |\n"
     )
 
 
