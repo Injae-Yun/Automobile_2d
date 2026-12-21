@@ -550,6 +550,59 @@ synthetic 곡선 도로(sin curvature) → 실제 한국 도로 geometry로 환�
 
 ---
 
+## Phase 10: 실주행 로그 기반 교정 (출처: `real_AV`, 2026-12-21)
+
+세종 테스트베드 실제 자율주행 버스 로그(814초, RTK·IMU·CAN·LiDAR·V2X) 분석 결과를 옵트인(기본값 변경 없음)으로 반영. 실주행 원본 데이터는 비공개이며 집계 수치·파생 파라미터만 기록한다.
+
+### 근거 사실 (F1~F5, source: `real_AV`, 2026-12-21)
+- **F1 (차량 운동학)**: Kinematic Bicycle Model이 실차 yaw rate를 `R² = 0.988`로 설명하나, ① 조향 명령→yaw 응답 **0.20 s 지연**(액추에이터 추종 지연 0.10 s 별도), ② 저속 이득 `0.865` 및 **언더스티어 구배 `K_us ≈ 0.012 s²/m`** (`L_eff = L + K_us·v²`), ③ 축거·조향비는 곱(`L·ratio ≈ 89 m`)으로만 식별됨.
+- **F2 (안전 필터)**: 정지 가정 `TTC = d/v`는 선행차 4~5 m 추종 구간(이동 프레임 4.3%)에서 `TTC < 2 s`를 `48.6%`로 과잉 판정. 거리 시간 변화율(상대속도) 반영 시 `4.3%`로 하락.
+- **F3 (센서 모델)**: 28빔 ADAS 프리셋을 실 LiDAR에 에뮬레이션하면 전방 150 m 적중률 `83%`, 측면 60 m `87~98%`, 후방 50 m `93%`로 경계 벽 4개뿐인 직선 도로와 분포가 다름.
+- **F4 (월드모델)**: 실로그 11k 샘플로 `(상태 31 + 행동 2) → Δ상태` 자유형 MLP(256×256) 학습 시 5 s 롤아웃 속도 MAE `0.67 m/s` (persistence `0.49`보다 나쁘고 3-파라미터 물리 모델 `0.17` 대비 크게 열세).
+- **F5 (추적 객체)**: 실차 추적기는 객체 중심, LiDAR는 근접면을 관측(7.7 m 버스 기준 4~5 m 오프셋). 60 m 밖 타깃은 V2X·지도 출처.
+
+### P1 — `vehicle.py` 조향 지연 큐 + 언더스티어 항 ✅ (2026-12-21)
+- [x] `VehicleParams`: `steer_delay_s=0.0`, `understeer_k=0.0`, `steer_ratio=None` 추가 (옵트인, 기존 회귀 없음)
+- [x] `kinematic_bicycle_step(..., effective_delta=None)` 순수 함수 유지 + `L_eff = L + understeer_k·v²`
+- [x] `Vehicle`: 길이 `round(steer_delay_s/dt)` 지연 큐(정확히 $z^{-N}$ 지연; post-step `delta` 적재)
+- [x] `configs/vehicle/bus_sejong.yaml` 추가 (`L=4.1`, `ratio=21.7`, `delay=0.2`, `K_us=0.012`, `7.71×2.04 m`)
+- [x] 검증: `tests/env/test_vehicle_real_av.py` 4/4 + 전체 `pytest` 통과 (`327 passed`)
+
+### P2 — `safety_shield.py` 상대속도 기반 TTC + 히스테리시스 + rate limiter ✅ (2026-12-21)
+- [x] `SafetyShieldConfig.mode: "static" | "relative" = "static"` (옵트인)
+- [x] `relative`: `d_front` 시간 미분(EMA) 기반 `closing_speed`, 분리 시 `TTC = ∞`, 진입 `2.0 s` / 해제 `2.5 s` 히스테리시스, 브레이크 변화율 제한(`max_brake_rate_per_s=3.0`)
+- [x] `eval_sejong_route.py --shield-mode {static,relative}` 및 에피소드별 `reset()` 연결
+- [x] 검증 (`tests/agent/skills/test_safety_shield.py` 7/7) 및 세종 32링크 실측 비교 (`Phase 8.2-v2 iter 3`, 재학습 없음):
+
+| 지표 | No Shield (`iter 3`) | `static` shield | **`relative` shield (P2)** |
+|---|---:|---:|---:|
+| 도착률 | 24/32 (75.0%) | 26/32 (81.2%) | **26/32 (81.2%)** |
+| 충돌 / 이탈 | 7 / 1 | 5 / 1 | **5 / 1** |
+| 속도위반 스텝 | 21.6% | 12.1% | 12.8% |
+| `ttc_p10` 평균 | 4.61 s | 5.60 s | 5.28 s |
+| **`jerk_rms` 평균** | 2.84 m/s³ | 15.61 m/s³ | **12.62 m/s³ (-19.2% vs static)** |
+| `CLS score` | 0.462 | 0.506 | 0.468 |
+
+> 참고: `relative` 모드는 `jerk_rms`를 `static` 대비 `19.2%` 낮추고 동일한 도착률/충돌 감소를 유지했다. `CLS`가 `0.506 → 0.468`로 소폭 낮아진 이유는 `cls_metric.py`가 아직 정지 가정 TTC로 감점하기 때문이다(F2와 동일한 현상). 후속으로 `CLSCollector`에도 상대속도 TTC 옵션을 검토할 수 있다.
+
+### P3 — `world.py` 도로변 정적 구조물 옵션 ✅ (2026-12-21)
+- [x] `RoadConfig.roadside_clutter_density: float = 0.0` (옵트인, 차로 바깥 1~3 m 양측 곡률 추종 소형 장애물)
+- [x] `self._clutter_polys`를 `collision_polygons()`(raycast)에만 포함시켜 차로 내 충돌 로직과 분리
+- [x] 밀도별 28빔 평균 적중률 실측 (`include_road_boundary=False`, 10회 평균): `0.00 → 0.0%`, `0.15 → 37.1%`, `0.25 → 50.4%`, `0.35 → 61.8%`, `0.50 → 68.6%`, `0.80 → 76.8%`, **`1.00 → 81.4%`** (실도로 ≥80% 충족)
+- [x] 검증: `tests/env/test_world_clutter.py` 통과
+
+### P4 — `rssm.py` 물리 사전구조 ✅ (2026-12-21)
+- [x] `RSSMConfig`: `physics_prior: bool = False` 및 역정규화·물리 파라미터(`physics_dt`, `physics_wheelbase`, `physics_understeer_k`, `physics_max_speed` 등) 추가 (옵트인)
+- [x] `bicycle_prior_step()`: 정규화 `ego_state`의 `(v, sinθ, cosθ, δ)`를 미분 가능 PyTorch bicycle 스텝으로 예측, `WorldModel.forward` 및 `imagine_from`에서 디코더는 잔차(Δego)만 학습
+- [x] 검증: `tests/agent/world_model/test_physics_prior.py` 2/2 통과 (해석적 가속 + open-loop 롤아웃 일치)
+
+### P5 — `scripts/eval_offline_real.py` 오프라인 정책 실증 ✅ (2026-12-21)
+- [x] 비공개 `lidar_features.parquet` + 20 Hz 제어 명령 CSV를 CLI 인자로 수신해 병합(원본 데이터 저장소 미포함)
+- [x] `configs/vehicle/bus_sejong.yaml` 기반 정규화, 임시 goal(`goal_relative=[20/100, 0, 0]`, 리포트 명시), 조향 부호 일치율·종방향 가감속 Pearson `r`/MAE·`TTCSafetyShield` 개입률 마크다운 리포트 및 선택적 산점도 출력
+- [x] 검증: `tests/training/test_eval_offline_real.py` 1/1 통과 (전체 `pytest` **`334 passed`**)
+
+---
+
 ## 일정 요약 (참고)
 
 | Phase | 기간 | 누적 |

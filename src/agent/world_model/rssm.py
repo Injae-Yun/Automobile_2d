@@ -301,6 +301,51 @@ class ContinueHead(nn.Module):
         return out.squeeze(-1)
 
 
+def bicycle_prior_step(
+    ego_norm: Tensor,
+    action: Tensor,
+    cfg: RSSMConfig,
+) -> Tensor:
+    """Differentiable 1-step kinematic bicycle prior on normalized ego_state.
+
+    ``ego_norm`` layout (matches ``src/env/sensors.py::ego_state_vector``):
+        ``[v_norm, sin(θ), cos(θ), δ_norm, lane_offset_norm, speed_limit_norm]``
+    Only ``(v, sinθ, cosθ, δ)`` are propagated by physics; remaining channels
+    (``lane_offset_norm``, ``speed_limit_norm``) persist for the residual head
+    to correct.
+    """
+    a_delta = action[..., 0].clamp(-1.0, 1.0)
+    a_thr = action[..., 1].clamp(0.0, 1.0)
+    a_brk = action[..., 2].clamp(0.0, 1.0)
+
+    v = ego_norm[..., 0] * cfg.physics_max_speed
+    theta = torch.atan2(ego_norm[..., 1], ego_norm[..., 2])
+    delta = ego_norm[..., 3] * cfg.physics_max_steer_angle
+    dt = cfg.physics_dt
+
+    delta_next = (delta + a_delta * cfg.physics_max_steer_rate * dt).clamp(
+        -cfg.physics_max_steer_angle, cfg.physics_max_steer_angle
+    )
+    accel = (
+        cfg.physics_throttle_force * a_thr
+        - cfg.physics_brake_force * a_brk
+        - cfg.physics_drag_coeff * v * v
+    )
+    v_next = (v + accel * dt).clamp(0.0, cfg.physics_max_speed)
+    l_eff = cfg.physics_wheelbase + cfg.physics_understeer_k * v * v
+    theta_next = theta + (v / l_eff) * torch.tan(delta) * dt
+
+    parts = [
+        (v_next / cfg.physics_max_speed).clamp(-1.0, 1.0),
+        torch.sin(theta_next),
+        torch.cos(theta_next),
+        (delta_next / cfg.physics_max_steer_angle).clamp(-1.0, 1.0),
+    ]
+    if ego_norm.shape[-1] > 4:
+        return torch.cat([torch.stack(parts, dim=-1), ego_norm[..., 4:]], dim=-1)
+    return torch.stack(parts, dim=-1)
+
+
 class WorldModel(nn.Module):
     """Top-level container: encoder + RSSM core + decoder + reward + continue."""
 
@@ -328,10 +373,19 @@ class WorldModel(nn.Module):
         embed_seq = self.encoder(obs_seq)
         rollout = self.rssm.observe(action_seq, embed_seq, init_state=init_state)
         feat = torch.cat([rollout["h"], rollout["z"]], dim=-1)
+        recon = self.decoder(feat)
+        if self.cfg.physics_prior:
+            ego_seq = obs_seq["ego_state"]
+            ego_prior = ego_seq.clone()
+            if ego_seq.shape[1] > 1:
+                ego_prior[:, 1:] = bicycle_prior_step(
+                    ego_seq[:, :-1], action_seq[:, :-1], self.cfg
+                )
+            recon["ego_state"] = ego_prior + recon["ego_state"]
         return {
             **rollout,
             "feat": feat,
-            "recon": self.decoder(feat),
+            "recon": recon,
             "reward_pred": self.reward_head(feat),
             "continue_logits": self.continue_head(feat),
         }
@@ -358,9 +412,20 @@ class WorldModel(nn.Module):
             }
             imag = self.rssm.imagine(future_actions, init_state)
             feat = torch.cat([imag["h"], imag["z"]], dim=-1)
+            recon = self.decoder(feat)
+            if self.cfg.physics_prior:
+                cur_ego = ctx_obs["ego_state"][:, -1]
+                ego_preds = []
+                horizon = future_actions.shape[1]
+                for t in range(horizon):
+                    prior_ego = bicycle_prior_step(cur_ego, future_actions[:, t], self.cfg)
+                    pred_ego = prior_ego + recon["ego_state"][:, t]
+                    ego_preds.append(pred_ego)
+                    cur_ego = pred_ego
+                recon["ego_state"] = torch.stack(ego_preds, dim=1)
             return {
                 "feat": feat,
-                "recon": self.decoder(feat),
+                "recon": recon,
                 "reward_pred": self.reward_head(feat),
                 "continue_logits": self.continue_head(feat),
             }

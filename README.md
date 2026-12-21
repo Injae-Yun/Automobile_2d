@@ -250,7 +250,18 @@ python scripts/eval_sejong_route.py --selector rule --no-road-boundary `
 
 빌드·실측 방법은 [`cpp/README.md`](./cpp/README.md) 참조. *(WSL `g++ -std=c++17 -O3 -Wall -Wextra -Wpedantic` 경고 0건 통과.)*
 
-상세 분석은 `PLAN.md` Phase 3–8, `report/PROJECT_LEVEL_ASSESSMENT.md`, `runs/12_phase8_speed_limit_v2/REPORT.md` 참조.
+### Phase 10 — 실주행 로그(`real_AV`) 기반 옵트인 교정 (2026-12-21)
+세종 테스트베드 실주행 버스 로그(814초, RTK·IMU·CAN·LiDAR·V2X)의 집계 수치만 반영한 옵트인 개선(`pytest 334 passed`, 원본 데이터 비공개·미포함):
+
+| 항목 | 변경 요약 | 검증 |
+|---|---|---|
+| **P1** 차량 운동학 | `VehicleParams` 조향 지연 큐(`steer_delay_s`), 언더스티어(`L_eff = L + K_us·v²`), `configs/vehicle/bus_sejong.yaml` | `test_vehicle_real_av.py` 4/4 |
+| **P2** 상대속도 안전 필터 | `TTCSafetyShield(mode="relative")`: EMA `closing_speed`, 히스테리시스(2.0/2.5 s), 브레이크 rate limiter | 세종 32링크 도착 `81.2%` / 충돌 `7→5` 유지, `jerk_rms` `15.61→12.62` (**-19.2%**) |
+| **P3** 도로변 정적 구조물 | `RoadConfig.roadside_clutter_density` (차로 바깥 1~3 m, raycast 전용) | 28빔 적중률 `density=1.00 → 81.4%` |
+| **P4** RSSM 물리 사전구조 | `RSSMConfig.physics_prior=True`: differentiable bicycle prior + 잔차 학습 | `test_physics_prior.py` 2/2 |
+| **P5** 오프라인 실증 스크립트 | `scripts/eval_offline_real.py` (비공개 파생 로그 CLI 인자 입력, 리포트/산점도 출력) | `test_eval_offline_real.py` 1/1 |
+
+상세 분석은 `PLAN.md` Phase 3–10, `report/PROJECT_LEVEL_ASSESSMENT.md`, `runs/12_phase8_speed_limit_v2/REPORT.md` 참조.
 
 ---
 

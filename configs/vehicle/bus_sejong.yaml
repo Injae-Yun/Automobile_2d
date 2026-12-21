@@ -1,0 +1,18 @@
+# Real-world autonomous bus calibration (source: real_AV, Sejong testbed, 2026-12-21)
+# Note: Only aggregated fitted parameters are stored; raw driving logs remain private.
+# Keep existing passenger-car defaults unchanged (opt-in preset).
+
+vehicle_params:
+  wheelbase: 4.1          # L (m)
+  steer_ratio: 21.7       # steering-wheel to road-wheel ratio (L * ratio ≈ 89 m)
+  steer_delay_s: 0.2      # steering cmd -> body yaw response pure delay (s)
+  understeer_k: 0.012     # K_us (s^2/m) in L_eff = L + K_us * v^2
+  max_steer_angle: 0.4363 # ~25 deg road-wheel estimate
+  max_steer_rate: 0.6     # rad/s road-wheel slew bound
+  throttle_force: 1.0     # m/s^2 (real_AV bus Ax_cmd upper ≈ +1.0 m/s^2)
+  brake_force: 1.6        # m/s^2 (real_AV bus Ax_cmd lower ≈ -1.6 m/s^2)
+  drag_coeff: 0.005
+
+vehicle_size:
+  length: 7.71            # m
+  width: 2.04             # m

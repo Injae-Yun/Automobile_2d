@@ -24,6 +24,7 @@ from src.agent.skills import (
     SkillLibrary,
     SkillRunner,
     SkillSelector,
+    SafetyShieldConfig,
     TTCSafetyShield,
 )
 from src.env.driving_env import DrivingEnv
@@ -128,6 +129,8 @@ def eval_one(
     shield_interventions = 0
     shield_reasons: Counter[str] = Counter()
     cls = CLSCollector(dt=1.0 / sc.policy_frequency)
+    if safety_shield is not None:
+        safety_shield.reset()
     if bypass_selector:
         skill = library.get("narrow_road")
         skill.reset()
@@ -215,13 +218,23 @@ def main() -> None:
         action="store_true",
         help="wrap policy actions with TTCSafetyShield hard safety filter",
     )
+    parser.add_argument(
+        "--shield-mode",
+        choices=["static", "relative"],
+        default="static",
+        help="TTC mode for --safety-shield (default: static)",
+    )
     args = parser.parse_args()
 
     lib = build_library(ckpt_suffix=args.ckpt_suffix, ckpt_root=args.ckpt_root)
     print(f"Library: {len(lib)} skills loaded from suffix={args.ckpt_suffix}")
     selector = make_selector(args.selector, lib)
     runner = SkillRunner(lib, selector)
-    shield = TTCSafetyShield() if args.safety_shield else None
+    shield = (
+        TTCSafetyShield(SafetyShieldConfig(mode=args.shield_mode))
+        if args.safety_shield
+        else None
+    )
     if shield is not None:
         print(f"SafetyShield: ENABLED ({shield.config})")
 
@@ -270,6 +283,7 @@ def main() -> None:
     summary = {
         "selector": args.selector,
         "safety_shield": bool(args.safety_shield),
+        "shield_mode": args.shield_mode if args.safety_shield else None,
         "n_links": len(links),
         "arrivals": arrivals,
         "collisions": collisions,

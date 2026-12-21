@@ -135,6 +135,7 @@ class World:
         # Curvature-aware geometry, rebuilt on every reset.
         self._road_poly: Polygon = self._build_road_poly()
         self._static_polys: list[Polygon] = self._build_static_polys()
+        self._clutter_polys: list[Polygon] = []
         self._idm_vehicles: list[IDMVehicle] = []
         self._sim_time: float = 0.0
         self.reset()
@@ -157,6 +158,7 @@ class World:
         self._sample_curvature(rng)
         self._road_poly = self._build_road_poly()
         self._static_polys = self._build_static_polys()
+        self._clutter_polys = self._build_roadside_clutter(rng)
         self._sim_time = 0.0
         self._idm_vehicles = [
             IDMVehicle(
@@ -313,14 +315,53 @@ class World:
         veh.v = max(0.0, veh.v + accel * dt)
         veh.x += veh.v * dt
 
+    def _build_roadside_clutter(self, rng: np.random.Generator) -> list[Polygon]:
+        """Generate opt-in roadside static clutter (curbs/trees/signs) outside
+        lane edges so raycast hit rates approximate real-world roads (real_AV F3).
+
+        Placed 1.0–3.0 m beyond south/north edges following local curvature.
+        Included in :meth:`collision_polygons` (raycast hits) without altering
+        in-lane ``static_polys`` or ``collides_with_obstacle`` semantics.
+        """
+        density = self.road.roadside_clutter_density
+        if density <= 0.0:
+            return []
+        length = self.road.length
+        total_w = self.road.total_width
+        n_per_side = max(1, int(round(density * length)))
+        polys: list[Polygon] = []
+        for side in (-1.0, 1.0):
+            xs = rng.uniform(0.0, length, size=n_per_side)
+            for x in xs:
+                xf = float(x)
+                offset_out = float(rng.uniform(1.0, 3.0))
+                obj_l = float(rng.uniform(0.6, 2.0))
+                obj_w = float(rng.uniform(0.6, 1.5))
+                if side < 0:
+                    y_base = -offset_out - 0.5 * obj_w
+                else:
+                    y_base = total_w + offset_out + 0.5 * obj_w
+                polys.append(
+                    oriented_box(
+                        xf,
+                        y_base + self.centerline_offset(xf),
+                        0.0,
+                        obj_l,
+                        obj_w,
+                    )
+                )
+        return polys
+
     def collision_polygons(self, *, include_road_boundary: bool = True) -> list[Polygon]:
         """All polygons the ego should treat as solid (used for raycast / collision).
 
         - Static obstacles
+        - Optional roadside clutter (curbs/trees/signs outside lane edges)
         - Current IDM vehicle bounding boxes (curvature-aware world y)
         - Optional road-edge walls (curved strips outside the drivable area)
         """
         polys: list[Polygon] = list(self._static_polys)
+        polys.extend(self._clutter_polys)
         for veh in self._idm_vehicles:
             polys.append(
                 oriented_box(

@@ -103,6 +103,22 @@ class RSSMConfig(BaseModel):
         description="DreamerV3 1% uniform mixture for both prior and posterior "
         "(prevents one-hot collapse).",
     )
+    # Phase 10 P4 — opt-in differentiable kinematic bicycle physics prior
+    # for ego_state (real_AV F4). Default False keeps existing WM identical.
+    physics_prior: bool = Field(
+        False,
+        description="If True, WorldModel predicts next ego_state as "
+        "bicycle_prior(ego_t, a_t) + decoder_residual(feat_t).",
+    )
+    physics_dt: float = Field(0.1, gt=0.0, description="policy step duration (s)")
+    physics_wheelbase: float = Field(2.5, gt=0.0, description="L (m)")
+    physics_understeer_k: float = Field(0.0, ge=0.0, description="K_us (s²/m)")
+    physics_max_speed: float = Field(30.0, gt=0.0, description="m/s normalization")
+    physics_max_steer_angle: float = Field(0.610865238, gt=0.0, description="35 deg in rad")
+    physics_max_steer_rate: float = Field(1.0, gt=0.0, description="rad/s")
+    physics_throttle_force: float = Field(3.5, gt=0.0, description="m/s²")
+    physics_brake_force: float = Field(8.0, gt=0.0, description="m/s²")
+    physics_drag_coeff: float = Field(0.005, ge=0.0, description="drag coeff")
 
     # Training.
     sequence_length: int = Field(50, gt=1, description="time steps per replay sequence")

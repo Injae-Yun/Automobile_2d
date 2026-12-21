@@ -105,6 +105,24 @@ class VehicleParams(BaseModel):
     drag_coeff: float = Field(
         0.005, ge=0, description="quadratic drag: a_drag = drag_coeff · v²"
     )
+    steer_delay_s: float = Field(
+        0.0,
+        ge=0.0,
+        description="steering command → yaw response pure delay (s); "
+        "0.0 keeps legacy zero-delay behavior (real_AV bus fit ≈ 0.2 s)",
+    )
+    understeer_k: float = Field(
+        0.0,
+        ge=0.0,
+        description="understeer gradient K_us (s²/m) in L_eff = L + K_us·v²; "
+        "0.0 keeps pure Ackermann (real_AV bus fit ≈ 0.012 s²/m)",
+    )
+    steer_ratio: float | None = Field(
+        default=None,
+        gt=0,
+        description="optional steering-wheel to road-wheel ratio metadata "
+        "(e.g. real_AV bus ≈ 21.7)",
+    )
 
 
 class VehicleSize(BaseModel):
@@ -182,6 +200,13 @@ class RoadConfig(BaseModel):
     n_lanes: int = Field(3, gt=0)
     lane_width: float = Field(3.5, gt=0, description="m")
     curvature: RoadCurvature = RoadCurvature()
+    roadside_clutter_density: float = Field(
+        0.0,
+        ge=0.0,
+        description="static roadside clutter obstacles (curbs/trees/signs) per "
+        "meter per road side, placed 1–3 m outside lane edges for realistic "
+        "raycast hit rates; 0.0 keeps legacy boundary-only roads",
+    )
 
     @property
     def total_width(self) -> float:
