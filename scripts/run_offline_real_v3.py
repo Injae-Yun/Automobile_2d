@@ -505,6 +505,13 @@ def main() -> None:
     parser.add_argument("--ckpt-root", type=Path, default=Path("runs/12_phase8_speed_limit_v2"))
     parser.add_argument("--ckpt-suffix", default="v2_iter3")
     parser.add_argument("--vehicle-config", type=Path, default=Path("configs/vehicle/bus_sejong.yaml"))
+    parser.add_argument(
+        "--obs-max-steer-deg",
+        type=float,
+        default=None,
+        help="override max_steer_angle (deg) used ONLY for ego_state[3] normalization "
+        "(e.g. 35.0 for passenger-car training normalization control experiment)",
+    )
     parser.add_argument("--out-md", type=Path, default=Path("runs/13_phase10_offline/SUMMARY_v3.md"))
     args = parser.parse_args()
 
@@ -521,6 +528,8 @@ def main() -> None:
         raise ValueError("No overlapping bag_ns timestamps between lidar and controls.")
 
     norm = load_vehicle_norm(args.vehicle_config)
+    if args.obs_max_steer_deg is not None:
+        norm["max_steer_angle"] = float(np.radians(args.obs_max_steer_deg))
     rate_deg_s, rate_road_rad_s, filter_desc = compute_filtered_steering_rate(
         merged["swa_can_deg"].to_numpy(dtype=np.float64),
         dt=DT_S,
