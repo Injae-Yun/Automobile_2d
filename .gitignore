@@ -36,6 +36,7 @@ data/trajectories/*
 !data/trajectories/.gitkeep
 data/NODELINKDATA_*/
 data/private/
+Drivingdata_analysis_derived*.zip
 
 # 로컬 에이전트 설정
 .claude/

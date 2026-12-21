@@ -42,12 +42,18 @@ def load_vehicle_norm(cfg_path: Path) -> dict[str, float]:
     }
 
 
+def _wrap_angle(rad: float) -> float:
+    return float(np.arctan2(np.sin(rad), np.cos(rad)))
+
+
 def build_obs_dict(
     row: pd.Series,
     norm: dict[str, float],
     *,
     ego_dim: int = 6,
     speed_limit_mps: float = 0.0,
+    lane_width_m: float = 3.5,
+    max_curvature: float = 0.03,
 ) -> dict[str, np.ndarray]:
     beams = np.array([float(row[f"beam{i:02d}"]) for i in range(28)], dtype=np.float32)
     beams = np.clip(beams, 0.0, 1.0)
@@ -60,17 +66,64 @@ def build_obs_dict(
         swa_deg = 0.0
     delta_rad = np.radians(swa_deg) / max(norm["steer_ratio"], 1e-6)
 
+    has_v2 = (
+        "goal_x_m" in row.index
+        and "goal_y_m" in row.index
+        and "goal_theta_rad" in row.index
+        and "lane_offset_m" in row.index
+    )
+
     ego = np.zeros(ego_dim, dtype=np.float32)
     ego[0] = np.clip(speed / norm["max_speed_mps"], -1.0, 1.0)
     ego[1] = 0.0  # sin(0) in ego-local heading frame
     ego[2] = 1.0  # cos(0)
     ego[3] = np.clip(delta_rad / norm["max_steer_angle"], -1.0, 1.0)
-    ego[4] = 0.0  # lane_offset unavailable in raw summary schema
+    if has_v2 and np.isfinite(float(row["lane_offset_m"])):
+        lane_off_m = float(row["lane_offset_m"])
+        ego[4] = np.clip(lane_off_m / (lane_width_m / 2.0), -1.0, 1.0)
+    else:
+        lane_off_m = 0.0
+        ego[4] = 0.0
     if ego_dim >= 6:
         ego[5] = np.clip(speed_limit_mps / norm["max_speed_mps"], 0.0, 1.0)
 
-    goal = np.array([norm["goal_ahead_m"] / norm["goal_pos_norm"], 0.0, 0.0], dtype=np.float32)
-    lane_sense = np.zeros(5, dtype=np.float32)
+    if has_v2:
+        gx = float(row["goal_x_m"]) if np.isfinite(float(row["goal_x_m"])) else norm["goal_ahead_m"]
+        gy = float(row["goal_y_m"]) if np.isfinite(float(row["goal_y_m"])) else 0.0
+        gt = float(row["goal_theta_rad"]) if np.isfinite(float(row["goal_theta_rad"])) else 0.0
+        goal = np.array(
+            [
+                np.clip(gx / norm["goal_pos_norm"], -1.0, 1.0),
+                np.clip(gy / norm["goal_pos_norm"], -1.0, 1.0),
+                _wrap_angle(gt) / np.pi,
+            ],
+            dtype=np.float32,
+        )
+        road_h = float(row.get("road_heading_rad", 0.0))
+        if not np.isfinite(road_h):
+            road_h = 0.0
+        curv = float(row.get("curvature_1pm", 0.0))
+        if not np.isfinite(curv):
+            curv = 0.0
+        # Match src/env/sensors.py::lane_sense_vector conventions:
+        # left (+y) distance = (lane_width/2 - lane_off_m) / lane_width
+        # right (-y) distance = (lane_width/2 + lane_off_m) / lane_width
+        # heading_vs_lane = wrap(ego.theta - road_tangent)/pi = wrap(-road_heading_rad)/pi
+        # lane_index_norm = 0.0 (not present in controls_20hz_v2.csv)
+        lane_sense = np.array(
+            [
+                np.clip((0.5 * lane_width_m - lane_off_m) / lane_width_m, -1.0, 1.0),
+                np.clip((0.5 * lane_width_m + lane_off_m) / lane_width_m, -1.0, 1.0),
+                _wrap_angle(-road_h) / np.pi,
+                np.clip(curv / max_curvature, -1.0, 1.0),
+                0.0,
+            ],
+            dtype=np.float32,
+        )
+    else:
+        goal = np.array([norm["goal_ahead_m"] / norm["goal_pos_norm"], 0.0, 0.0], dtype=np.float32)
+        lane_sense = np.zeros(5, dtype=np.float32)
+
     return {
         "raycast": beams,
         "ego_state": ego,
