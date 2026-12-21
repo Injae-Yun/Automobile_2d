@@ -598,8 +598,12 @@ synthetic 곡선 도로(sin curvature) → 실제 한국 도로 geometry로 환�
 
 ### P5 — `scripts/eval_offline_real.py` 오프라인 정책 실증 ✅ (2026-12-21)
 - [x] 비공개 `lidar_features.parquet` + 20 Hz 제어 명령 CSV를 CLI 인자로 수신해 병합(원본 데이터 저장소 미포함)
-- [x] `configs/vehicle/bus_sejong.yaml` 기반 정규화, 임시 goal(`goal_relative=[20/100, 0, 0]`, 리포트 명시), 조향 부호 일치율·종방향 가감속 Pearson `r`/MAE·`TTCSafetyShield` 개입률 마크다운 리포트 및 선택적 산점도 출력
-- [x] 검증: `tests/training/test_eval_offline_real.py` 1/1 통과 (전체 `pytest` **`334 passed`**)
+- [x] `configs/vehicle/bus_sejong.yaml` 기반 정규화, 임시 goal(`goal_relative=[20/100, 0, 0]`, 리포트 명시), `a_delta` vs `Δswa_can`, 1 s 적분 `swa` MAE/`r`, 종방향 `ax` `r`/MAE(전체·이동 구간), `TTCSafetyShield` 개입률 마크다운 리포트 및 산점도 출력
+- [x] 검증: `tests/training/test_eval_offline_real.py` 2/2 통과 (전체 `pytest` **`334 passed`**)
+- [x] **실주행 16,123 프레임 실측 요약** (`scripts/run_offline_real_batch.py`, `Phase 8.2-v2 iter 3` × 7 + `SkillRunner` × `{static, relative}`):
+  - **안전 필터 개입률**: `static` **`41.7%`** → `relative` **`6.7%`** (6.2× 감소; `real_AV` 기대값 `48.6%` / `4.3%`와 정합).
+  - **종방향 `ax` MAE (이동 구간 >1 m/s)**: `relative` 적용 시 전 정책 **49~57% 개선** (예: `lane_change` `1.008 → 0.432`, `static_avoidance` `1.012 → 0.436`, `lane_follow` `1.042 → 0.535 m/s²`).
+  - **조향 일치도**: **`static_avoidance` 유일 양의 상관** (적분 `swa` `r=+0.461`, MAE `27.48°`); 타 정책은 밀집 LiDAR 분포 괴리로 `r=-0.25~-0.34`. `Δswa` 부호 일치율은 `0.500~0.532` (`goal`/`lane_sense` 결손 + open-loop 한계).
 
 ---
 
